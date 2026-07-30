@@ -1,0 +1,717 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>KYC Pipeline Demo</title>
+<link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Syne:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg:       #0b0f1a;
+    --surface:  #111827;
+    --card:     #1a2235;
+    --border:   #243044;
+    --teal:     #00c9a7;
+    --purple:   #a78bfa;
+    --coral:    #f87171;
+    --amber:    #fbbf24;
+    --green:    #34d399;
+    --text:     #e2e8f0;
+    --muted:    #64748b;
+    --mono:     'DM Mono', monospace;
+    --sans:     'Syne', sans-serif;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* Grid background */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image:
+      linear-gradient(rgba(0,201,167,0.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(0,201,167,0.03) 1px, transparent 1px);
+    background-size: 40px 40px;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .wrap { position: relative; z-index: 1; max-width: 1100px; margin: 0 auto; padding: 40px 24px; }
+
+  /* Header */
+  header { text-align: center; margin-bottom: 48px; }
+  .badge {
+    display: inline-block;
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    color: var(--teal);
+    border: 1px solid rgba(0,201,167,0.3);
+    padding: 4px 12px;
+    border-radius: 20px;
+    margin-bottom: 16px;
+  }
+  h1 { font-size: 42px; font-weight: 700; letter-spacing: -1px; line-height: 1.1; }
+  h1 span { color: var(--teal); }
+  .subtitle { color: var(--muted); margin-top: 10px; font-size: 15px; font-weight: 400; }
+
+  /* Control panel */
+  .controls {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 28px;
+    margin-bottom: 32px;
+  }
+  .controls h2 { font-size: 14px; text-transform: uppercase; letter-spacing: 2px; color: var(--muted); margin-bottom: 20px; font-weight: 600; }
+
+  .demo-row { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 24px; }
+
+  .demo-btn {
+    flex: 1; min-width: 160px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px 20px;
+    cursor: pointer;
+    transition: all 0.2s;
+    text-align: left;
+    color: var(--text);
+    font-family: var(--sans);
+  }
+  .demo-btn:hover { border-color: var(--teal); background: rgba(0,201,167,0.05); }
+  .demo-btn.active { border-color: var(--teal); background: rgba(0,201,167,0.08); }
+  .demo-btn .name { font-size: 15px; font-weight: 600; margin-bottom: 4px; }
+  .demo-btn .hint { font-size: 12px; color: var(--muted); font-family: var(--mono); }
+  .demo-btn .pill {
+    display: inline-block; margin-top: 8px;
+    font-size: 10px; font-family: var(--mono); letter-spacing: 1px;
+    padding: 2px 8px; border-radius: 20px;
+  }
+  .pill-pass   { background: rgba(52,211,153,0.15); color: var(--green); }
+  .pill-review { background: rgba(251,191,36,0.15);  color: var(--amber); }
+  .pill-reject { background: rgba(248,113,113,0.15); color: var(--coral); }
+
+  .divider { display: flex; align-items: center; gap: 12px; margin: 20px 0; color: var(--muted); font-size: 12px; }
+  .divider::before, .divider::after { content: ''; flex: 1; height: 1px; background: var(--border); }
+
+  .upload-area {
+    border: 2px dashed var(--border);
+    border-radius: 12px;
+    padding: 28px;
+    text-align: center;
+    cursor: pointer;
+    transition: all 0.2s;
+    position: relative;
+  }
+  .upload-area:hover, .upload-area.drag { border-color: var(--teal); background: rgba(0,201,167,0.04); }
+  .upload-area input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+  .upload-area .icon { font-size: 28px; margin-bottom: 8px; }
+  .upload-area p { color: var(--muted); font-size: 14px; }
+  .upload-area p span { color: var(--teal); }
+  #file-name { font-family: var(--mono); font-size: 12px; color: var(--teal); margin-top: 8px; }
+
+  .run-btn {
+    display: block; width: 100%; margin-top: 20px;
+    background: var(--teal); color: #0b0f1a;
+    border: none; border-radius: 10px;
+    padding: 14px; font-size: 15px; font-weight: 700;
+    font-family: var(--sans); letter-spacing: 0.5px;
+    cursor: pointer; transition: all 0.2s;
+  }
+  .run-btn:hover { filter: brightness(1.1); transform: translateY(-1px); }
+  .run-btn:disabled { opacity: 0.4; cursor: not-allowed; transform: none; }
+
+  /* Pipeline stages */
+  .pipeline { display: flex; flex-direction: column; gap: 16px; }
+
+  .stage {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    overflow: hidden;
+    transition: border-color 0.3s;
+  }
+  .stage.active   { border-color: var(--teal); }
+  .stage.done     { border-color: rgba(0,201,167,0.3); }
+  .stage.error    { border-color: var(--coral); }
+
+  .stage-header {
+    display: flex; align-items: center; gap: 14px;
+    padding: 18px 24px;
+    cursor: pointer;
+    user-select: none;
+  }
+  .stage-num {
+    width: 32px; height: 32px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    font-family: var(--mono); font-size: 13px; font-weight: 500;
+    background: var(--surface); border: 1px solid var(--border);
+    flex-shrink: 0; transition: all 0.3s;
+  }
+  .stage.active .stage-num  { background: rgba(0,201,167,0.15); border-color: var(--teal); color: var(--teal); }
+  .stage.done .stage-num    { background: rgba(0,201,167,0.2);  border-color: var(--teal); color: var(--teal); }
+
+  .stage-title { flex: 1; }
+  .stage-title h3 { font-size: 16px; font-weight: 600; }
+  .stage-title p  { font-size: 12px; color: var(--muted); margin-top: 2px; font-family: var(--mono); }
+
+  .stage-status { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+  .stage.active .stage-status { color: var(--teal); }
+  .stage.done .stage-status   { color: var(--green); }
+
+  .stage-body { padding: 0 24px 24px; display: none; }
+  .stage.done .stage-body, .stage.active .stage-body { display: block; }
+
+  /* Loader */
+  .loader {
+    display: flex; align-items: center; gap: 10px;
+    color: var(--teal); font-family: var(--mono); font-size: 13px;
+    padding: 8px 0;
+  }
+  .loader-dots { display: flex; gap: 4px; }
+  .loader-dots span {
+    width: 6px; height: 6px; border-radius: 50%; background: var(--teal);
+    animation: bounce 1s infinite;
+  }
+  .loader-dots span:nth-child(2) { animation-delay: 0.15s; }
+  .loader-dots span:nth-child(3) { animation-delay: 0.30s; }
+  @keyframes bounce { 0%,80%,100%{transform:translateY(0)} 40%{transform:translateY(-6px)} }
+
+  /* Field grid */
+  .field-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px,1fr)); gap: 10px; margin-top: 12px; }
+  .field-item {
+    background: var(--surface); border-radius: 10px; padding: 12px 14px;
+    border: 1px solid var(--border);
+  }
+  .field-item .label { font-size: 10px; text-transform: uppercase; letter-spacing: 1.5px; color: var(--muted); margin-bottom: 4px; }
+  .field-item .value { font-family: var(--mono); font-size: 13px; color: var(--text); }
+  .field-item.missing { border-color: rgba(248,113,113,0.3); }
+  .field-item.missing .value { color: var(--coral); }
+
+  /* Match table */
+  .match-table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 13px; }
+  .match-table th { text-align: left; padding: 8px 12px; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 1px; font-weight: 600; border-bottom: 1px solid var(--border); }
+  .match-table td { padding: 10px 12px; border-bottom: 1px solid rgba(36,48,68,0.5); }
+  .match-table tr:last-child td { border-bottom: none; }
+  .field-name { font-family: var(--mono); color: var(--muted); }
+  .tick { color: var(--green); font-size: 15px; }
+  .cross { color: var(--coral); font-size: 15px; }
+  .score-pill {
+    display: inline-block; padding: 2px 8px; border-radius: 20px;
+    font-family: var(--mono); font-size: 11px;
+  }
+
+  /* News hits */
+  .news-section { margin-top: 16px; }
+  .news-header { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+  .severity-badge {
+    padding: 3px 10px; border-radius: 20px;
+    font-family: var(--mono); font-size: 11px; letter-spacing: 1px; text-transform: uppercase;
+  }
+  .sev-none   { background: rgba(52,211,153,0.15); color: var(--green); }
+  .sev-low    { background: rgba(251,191,36,0.15);  color: var(--amber); }
+  .sev-high   { background: rgba(248,113,113,0.15); color: var(--coral); }
+  .hit-card {
+    background: var(--surface); border-radius: 10px; padding: 12px 14px;
+    border-left: 3px solid var(--coral); margin-bottom: 8px;
+    font-size: 13px;
+  }
+  .hit-card .hit-type { font-family: var(--mono); font-size: 10px; color: var(--coral); text-transform: uppercase; letter-spacing: 1px; margin-bottom: 4px; }
+  .hit-card .hit-desc { color: var(--text); }
+  .hit-card .hit-source { font-family: var(--mono); font-size: 11px; color: var(--muted); margin-top: 4px; }
+
+  /* Score display */
+  .score-display { text-align: center; padding: 28px 0 16px; }
+  .score-ring {
+    width: 140px; height: 140px; margin: 0 auto 16px;
+    position: relative;
+  }
+  .score-ring svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+  .score-ring .score-num {
+    position: absolute; inset: 0;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    transform: none;
+  }
+  .score-num .num { font-size: 36px; font-weight: 700; font-family: var(--mono); line-height: 1; }
+  .score-num .den { font-size: 12px; color: var(--muted); font-family: var(--mono); }
+
+  .decision-banner {
+    display: inline-flex; align-items: center; gap: 10px;
+    padding: 10px 24px; border-radius: 10px; font-size: 18px; font-weight: 700;
+    letter-spacing: 1px; margin-bottom: 16px;
+  }
+  .dec-pass   { background: rgba(52,211,153,0.15); color: var(--green); border: 1px solid rgba(52,211,153,0.3); }
+  .dec-review { background: rgba(251,191,36,0.15);  color: var(--amber); border: 1px solid rgba(251,191,36,0.3); }
+  .dec-reject { background: rgba(248,113,113,0.15); color: var(--coral); border: 1px solid rgba(248,113,113,0.3); }
+
+  /* Component bars */
+  .components { display: flex; flex-direction: column; gap: 12px; margin-top: 20px; }
+  .comp-row { background: var(--surface); border-radius: 10px; padding: 14px 16px; }
+  .comp-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+  .comp-name { font-size: 13px; font-weight: 600; }
+  .comp-score { font-family: var(--mono); font-size: 13px; color: var(--muted); }
+  .comp-bar-bg { height: 6px; background: var(--border); border-radius: 3px; overflow: hidden; }
+  .comp-bar-fill { height: 100%; border-radius: 3px; transition: width 1s ease; }
+  .comp-note { font-size: 11px; color: var(--muted); margin-top: 6px; font-family: var(--mono); }
+
+  /* MRZ note */
+  .mrz-alert {
+    background: rgba(248,113,113,0.08);
+    border: 1px solid rgba(248,113,113,0.25);
+    border-radius: 8px; padding: 10px 14px; margin-top: 10px;
+    font-size: 12px; color: var(--coral); font-family: var(--mono);
+  }
+
+  /* Next steps */
+  .next-steps { margin-top: 16px; }
+  .next-steps h4 { font-size: 12px; text-transform: uppercase; letter-spacing: 1.5px; color: var(--muted); margin-bottom: 10px; }
+  .step-item { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 6px; font-size: 13px; }
+  .step-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--teal); margin-top: 5px; flex-shrink: 0; }
+
+  /* Report toggle */
+  .report-toggle {
+    background: none; border: 1px solid var(--border); border-radius: 8px;
+    color: var(--muted); font-family: var(--mono); font-size: 12px;
+    padding: 6px 14px; cursor: pointer; margin-top: 16px;
+    transition: all 0.2s;
+  }
+  .report-toggle:hover { border-color: var(--teal); color: var(--teal); }
+  .report-pre {
+    background: var(--surface); border-radius: 10px; padding: 16px;
+    font-family: var(--mono); font-size: 11px; color: var(--muted);
+    white-space: pre-wrap; margin-top: 10px; line-height: 1.7;
+    border: 1px solid var(--border); display: none;
+    max-height: 300px; overflow-y: auto;
+  }
+  .report-pre.open { display: block; }
+
+  /* Responsive */
+  @media (max-width: 600px) {
+    h1 { font-size: 28px; }
+    .demo-btn { min-width: 100%; }
+  }
+
+  /* Stagger in */
+  .stage { animation: fadeUp 0.4s ease both; }
+  .stage:nth-child(1) { animation-delay: 0.05s; }
+  .stage:nth-child(2) { animation-delay: 0.10s; }
+  .stage:nth-child(3) { animation-delay: 0.15s; }
+  @keyframes fadeUp { from { opacity:0; transform:translateY(12px); } to { opacity:1; transform:translateY(0); } }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <!-- Header -->
+  <header>
+    <div class="badge">Agentic KYC Pipeline</div>
+    <h1>Customer Identity<br><span>Assurance Demo</span></h1>
+    <p class="subtitle">Three-agent pipeline · Extraction → Verification → Risk Scoring</p>
+  </header>
+
+  <!-- Controls -->
+  <div class="controls">
+    <h2>Run a demo customer</h2>
+    <div class="demo-row">
+      <button class="demo-btn" data-customer="sarah" onclick="selectDemo('sarah', this)">
+        <div class="name">Sarah L. Johnson</div>
+        <div class="hint">ID: 5432 1098 7654</div>
+        <span class="pill pill-pass">Expected: PASS</span>
+      </button>
+      <button class="demo-btn" data-customer="michael" onclick="selectDemo('michael', this)">
+        <div class="name">Michael K. Wong</div>
+        <div class="hint">ID: 2109 8765 4321</div>
+        <span class="pill pill-reject">Expected: REJECT</span>
+      </button>
+      <button class="demo-btn" data-customer="david" onclick="selectDemo('david', this)">
+        <div class="name">David R. Garcia</div>
+        <div class="hint">ID: 6785 2109 4321</div>
+        <span class="pill pill-review">Expected: REVIEW</span>
+      </button>
+    </div>
+    <button class="run-btn" id="demo-run-btn" onclick="runDemo()" disabled>
+      Run pipeline →
+    </button>
+
+    <div class="divider">or upload a real ID card</div>
+
+    <div class="upload-area" id="drop-zone">
+      <input type="file" accept="image/*" id="img-input" onchange="onFileSelect(this)">
+      <div class="icon">⬆</div>
+      <p>Drop an ID card image or <span>browse</span></p>
+      <div id="file-name"></div>
+    </div>
+    <button class="run-btn" id="upload-run-btn" onclick="runReal()" disabled style="margin-top:12px;">
+      Run pipeline with uploaded image →
+    </button>
+  </div>
+
+  <!-- Pipeline stages -->
+  <div class="pipeline">
+
+    <div class="stage" id="stage1">
+      <div class="stage-header" onclick="toggleStage('stage1')">
+        <div class="stage-num">1</div>
+        <div class="stage-title">
+          <h3>Agent 1 — Extraction</h3>
+          <p>OCR · MRZ decode · CSV lookup</p>
+        </div>
+        <div class="stage-status" id="status1">waiting</div>
+      </div>
+      <div class="stage-body" id="body1"></div>
+    </div>
+
+    <div class="stage" id="stage2">
+      <div class="stage-header" onclick="toggleStage('stage2')">
+        <div class="stage-num">2</div>
+        <div class="stage-title">
+          <h3>Agent 2 — Verification & Screening</h3>
+          <p>CSV comparison · Adverse media</p>
+        </div>
+        <div class="stage-status" id="status2">waiting</div>
+      </div>
+      <div class="stage-body" id="body2"></div>
+    </div>
+
+    <div class="stage" id="stage3">
+      <div class="stage-header" onclick="toggleStage('stage3')">
+        <div class="stage-num">3</div>
+        <div class="stage-title">
+          <h3>Agent 3 — Risk Scoring</h3>
+          <p>Weighted score · PASS / REVIEW / REJECT</p>
+        </div>
+        <div class="stage-status" id="status3">waiting</div>
+      </div>
+      <div class="stage-body" id="body3"></div>
+    </div>
+
+  </div>
+</div>
+
+<script>
+  let selectedCustomer = null;
+  let selectedFile     = null;
+
+  // ── Demo customer selection ──────────────────────────────────────
+  function selectDemo(key, btn) {
+    selectedCustomer = key;
+    document.querySelectorAll('.demo-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById('demo-run-btn').disabled = false;
+  }
+
+  function onFileSelect(input) {
+    selectedFile = input.files[0];
+    document.getElementById('file-name').textContent = selectedFile ? selectedFile.name : '';
+    document.getElementById('upload-run-btn').disabled = !selectedFile;
+  }
+
+  // Drag-and-drop
+  const dz = document.getElementById('drop-zone');
+  dz.addEventListener('dragover',  e => { e.preventDefault(); dz.classList.add('drag'); });
+  dz.addEventListener('dragleave', () => dz.classList.remove('drag'));
+  dz.addEventListener('drop', e => {
+    e.preventDefault(); dz.classList.remove('drag');
+    const file = e.dataTransfer.files[0];
+    if (file) {
+      selectedFile = file;
+      document.getElementById('file-name').textContent = file.name;
+      document.getElementById('upload-run-btn').disabled = false;
+    }
+  });
+
+  // ── Collapsible stages ───────────────────────────────────────────
+  function toggleStage(id) {
+    const body = document.getElementById('body' + id.replace('stage',''));
+    if (body.style.display === 'none') body.style.display = 'block';
+    else if (document.getElementById(id).classList.contains('done')) body.style.display = 'none';
+  }
+
+  // ── Reset UI ─────────────────────────────────────────────────────
+  function reset() {
+    [1,2,3].forEach(n => {
+      const s = document.getElementById('stage'+n);
+      s.className = 'stage';
+      document.getElementById('status'+n).textContent = 'waiting';
+      document.getElementById('body'+n).innerHTML = '';
+    });
+  }
+
+  function setStageActive(n) {
+    const s = document.getElementById('stage'+n);
+    s.classList.add('active');
+    document.getElementById('status'+n).textContent = 'running...';
+    document.getElementById('body'+n).innerHTML = loaderHTML('Processing...');
+  }
+
+  function setStagesDone(n) {
+    const s = document.getElementById('stage'+n);
+    s.classList.remove('active');
+    s.classList.add('done');
+    document.getElementById('status'+n).textContent = 'complete ✓';
+  }
+
+  function loaderHTML(msg) {
+    return `<div class="loader">
+      <div class="loader-dots"><span></span><span></span><span></span></div>
+      ${msg}
+    </div>`;
+  }
+
+  // ── Run demo ─────────────────────────────────────────────────────
+  async function runDemo() {
+    if (!selectedCustomer) return;
+    reset();
+    disableButtons(true);
+
+    try {
+      // Animate each stage with delay so the audience can see it progress
+      setStageActive(1);
+      await delay(900);
+      setStageActive(2);
+      await delay(900);
+      setStageActive(3);
+      await delay(600);
+
+      const res = await fetch('/api/demo', {
+        method:  'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body:    JSON.stringify({ customer: selectedCustomer }),
+      });
+      const data = await res.json();
+      if (data.error) throw new Error(data.error);
+
+      renderAll(data);
+    } catch (e) {
+      showError(e.message);
+    } finally {
+      disableButtons(false);
+    }
+  }
+
+  // ── Run with real image ──────────────────────────────────────────
+  async function runReal() {
+    if (!selectedFile) return;
+    reset();
+    disableButtons(true);
+
+    setStageActive(1);
+    await delay(200);
+
+    const form = new FormData();
+    form.append('image', selectedFile);
+
+    try {
+      const res = await fetch('/api/run', { method: 'POST', body: form });
+      const data = await res.json();
+      if (data.error) throw new Error(data.error);
+
+      setStageActive(2); await delay(400);
+      setStageActive(3); await delay(400);
+
+      renderAll(data);
+    } catch (e) {
+      showError(e.message);
+    } finally {
+      disableButtons(false);
+    }
+  }
+
+  // ── Render all three stages ──────────────────────────────────────
+  function renderAll(data) {
+    renderAgent1(data.agent1);
+    renderAgent2(data.agent2);
+    renderAgent3(data.agent3, data.agent2);
+    [1,2,3].forEach(setStagesDone);
+  }
+
+  // ── Agent 1 output ───────────────────────────────────────────────
+  function renderAgent1(a1) {
+    const fields = [
+      { label: 'Full name',      key: 'full_name' },
+      { label: 'Date of birth',  key: 'date_of_birth' },
+      { label: 'ID number',      key: 'id_number' },
+      { label: 'Gender',         key: 'gender' },
+      { label: 'Address',        key: 'address' },
+      { label: 'MRZ valid',      key: 'mrz_valid' },
+    ];
+
+    const missing = a1.missing_fields || [];
+    const items = fields.map(f => {
+      const isMissing = missing.includes(f.key);
+      const val = a1[f.key] !== null && a1[f.key] !== undefined
+        ? String(a1[f.key]) : '—';
+      return `<div class="field-item ${isMissing ? 'missing' : ''}">
+        <div class="label">${f.label}</div>
+        <div class="value">${isMissing ? 'NOT EXTRACTED' : val}</div>
+      </div>`;
+    }).join('');
+
+    document.getElementById('body1').innerHTML = `
+      <div class="field-grid">${items}</div>
+      ${missing.length ? `<div class="mrz-alert">⚠ Missing fields: ${missing.join(', ')}</div>` : ''}
+    `;
+  }
+
+  // ── Agent 2 output ───────────────────────────────────────────────
+  function renderAgent2(a2) {
+    const fieldRows = (a2.field_results || []).map(f => {
+      const ok = f.match;
+      const pct = Math.round(f.score * 100);
+      const pillColor = ok ? 'rgba(52,211,153,0.15)' : 'rgba(248,113,113,0.15)';
+      const pillText  = ok ? 'var(--green)' : 'var(--coral)';
+      return `<tr>
+        <td class="field-name">${f.field}</td>
+        <td>${ok ? '<span class="tick">✓</span>' : '<span class="cross">✗</span>'}</td>
+        <td>
+          <span class="score-pill" style="background:${pillColor};color:${pillText}">
+            ${pct}%
+          </span>
+        </td>
+        <td style="font-size:12px;color:var(--muted);font-family:var(--mono)">
+          ${f.reason || ''}
+        </td>
+      </tr>`;
+    }).join('');
+
+    const matchPct = Math.round((a2.match_score || 0) * 100);
+    const hits     = a2.news_hits || [];
+    const hitsHTML = hits.length
+      ? hits.map(h => `<div class="hit-card">
+          <div class="hit-type">${h.type || 'news'}</div>
+          <div class="hit-desc">${h.description}</div>
+          <div class="hit-source">Source: ${h.source}</div>
+        </div>`).join('')
+      : '<p style="font-size:13px;color:var(--muted)">No adverse media hits found.</p>';
+
+    const sevClass = { none:'sev-none', low:'sev-low', high:'sev-high' }[a2.news_severity] || 'sev-none';
+
+    document.getElementById('body2').innerHTML = `
+      <p style="font-size:12px;color:var(--muted);font-family:var(--mono);margin-bottom:12px">
+        Identity match score: <strong style="color:var(--text)">${matchPct}%</strong>
+        &nbsp;·&nbsp; CSV found: ${a2.csv_found ? '<span style="color:var(--green)">yes</span>' : '<span style="color:var(--coral)">no</span>'}
+      </p>
+      <table class="match-table">
+        <thead><tr>
+          <th>Field</th><th>Match</th><th>Score</th><th>Note</th>
+        </tr></thead>
+        <tbody>${fieldRows}</tbody>
+      </table>
+      ${a2.mrz_note ? `<div class="mrz-alert">⚠ ${a2.mrz_note}</div>` : ''}
+      <div class="news-section">
+        <div class="news-header">
+          <span style="font-size:14px;font-weight:600">Adverse media</span>
+          <span class="severity-badge ${sevClass}">${a2.news_severity}</span>
+          <span style="font-size:12px;color:var(--muted);font-family:var(--mono)">
+            ${a2.news_hit_count} hit(s)
+          </span>
+        </div>
+        ${hitsHTML}
+      </div>
+    `;
+  }
+
+  // ── Agent 3 output ───────────────────────────────────────────────
+  function renderAgent3(a3, a2) {
+    const score    = a3.final_score || 0;
+    const decision = a3.decision || 'REVIEW';
+    const decClass = { PASS:'dec-pass', REVIEW:'dec-review', REJECT:'dec-reject' }[decision];
+    const decIcon  = { PASS:'✓', REVIEW:'⚠', REJECT:'✗' }[decision];
+
+    // SVG ring
+    const r   = 54, cx = 70, cy = 70;
+    const circ = 2 * Math.PI * r;
+    const dash = circ * (score / 100);
+    const ringColor = { PASS:'#34d399', REVIEW:'#fbbf24', REJECT:'#f87171' }[decision];
+
+    const comps = (a3.components || []).map(c => {
+      const barColor = c.component === 'identity'
+        ? 'var(--teal)' : c.component === 'news'
+        ? 'var(--purple)' : 'var(--amber)';
+      return `<div class="comp-row">
+        <div class="comp-top">
+          <span class="comp-name">${c.component}</span>
+          <span class="comp-score">${c.score.toFixed(1)}/100 · weight ${Math.round(c.weight*100)}%</span>
+        </div>
+        <div class="comp-bar-bg">
+          <div class="comp-bar-fill" style="width:${c.score}%;background:${barColor}"></div>
+        </div>
+        <div class="comp-note">${c.explanation}</div>
+      </div>`;
+    }).join('');
+
+    const nextMap = {
+      PASS:   ['Proceed to account opening workflow.','Schedule periodic review per policy cycle.'],
+      REVIEW: ['Route file to compliance analyst.','Request additional supporting documents.','Decision within 5 business days.'],
+      REJECT: ['Do not open account.','Log rejection in compliance system.','Issue SAR if warranted.'],
+    };
+    const steps = (nextMap[decision] || []).map(s =>
+      `<div class="step-item"><div class="step-dot"></div>${s}</div>`
+    ).join('');
+
+    document.getElementById('body3').innerHTML = `
+      <div class="score-display">
+        <div class="score-ring">
+          <svg viewBox="0 0 140 140">
+            <circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="var(--border)" stroke-width="10"/>
+            <circle cx="${cx}" cy="${cy}" r="${r}" fill="none"
+              stroke="${ringColor}" stroke-width="10"
+              stroke-dasharray="${dash} ${circ}"
+              stroke-linecap="round"/>
+          </svg>
+          <div class="score-num">
+            <span class="num" style="color:${ringColor}">${score.toFixed(0)}</span>
+            <span class="den">/100</span>
+          </div>
+        </div>
+        <div class="decision-banner ${decClass}">${decIcon} &nbsp; ${decision}</div>
+      </div>
+      <div class="components">${comps}</div>
+      <div class="next-steps">
+        <h4>Next steps</h4>
+        ${steps}
+      </div>
+      <button class="report-toggle" onclick="toggleReport(this)">Show full audit report</button>
+      <pre class="report-pre" id="audit-pre">${a3.audit_report || ''}</pre>
+    `;
+  }
+
+  function toggleReport(btn) {
+    const pre = document.getElementById('audit-pre');
+    pre.classList.toggle('open');
+    btn.textContent = pre.classList.contains('open') ? 'Hide audit report' : 'Show full audit report';
+  }
+
+  // ── Helpers ──────────────────────────────────────────────────────
+  function delay(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+  function disableButtons(v) {
+    document.getElementById('demo-run-btn').disabled   = v || !selectedCustomer;
+    document.getElementById('upload-run-btn').disabled = v || !selectedFile;
+  }
+
+  function showError(msg) {
+    [1,2,3].forEach(n => {
+      document.getElementById('stage'+n).classList.remove('active');
+      document.getElementById('status'+n).textContent = 'error';
+    });
+    document.getElementById('body1').innerHTML =
+      `<div style="color:var(--coral);font-family:var(--mono);font-size:13px;padding:8px 0">
+        Error: ${msg}<br><br>
+        Make sure app.py is running on localhost:5000
+      </div>`;
+  }
+</script>
+</body>
+</html>

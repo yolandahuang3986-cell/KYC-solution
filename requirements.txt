@@ -1,0 +1,19 @@
+# KYC Pipeline — Python dependencies
+# Install with: pip install -r requirements.txt
+
+# Core pipeline
+pytesseract>=0.3.10       # OCR engine wrapper
+Pillow>=10.0.0            # Image loading for pytesseract
+pandas>=2.0.0             # CSV reading
+fuzzywuzzy>=0.18.0        # Fuzzy name/address matching
+python-Levenshtein>=0.21  # Speeds up fuzzywuzzy
+
+# MRZ decoding (optional but recommended)
+mrz>=0.6.2
+
+# Web server (for the demo UI)
+flask>=3.0.0
+flask-cors>=4.0.0
+
+# Optional: better ID card region detection
+# layoutparser>=0.3.4
