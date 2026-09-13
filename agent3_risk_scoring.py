@@ -308,6 +308,10 @@ def generate_report(
     missing = verification_result.get("missing_fields", [])
     if missing:
         risk_factors.append(f"Incomplete record: {', '.join(missing)}")
+    if str(verification_result.get("screening_status", "completed")).lower() != "completed":
+        risk_factors.append(
+            "Screening incomplete: route to manual review; do not treat as a clear result"
+        )
 
     if not risk_factors:
         lines.append("  None — all checks passed.")
@@ -363,7 +367,7 @@ def run_agent3(verification_result: dict) -> dict:
     """
 
     print(f"\n{'='*60}")
-    print(f"[Agent 3] Starting risk scoring for: {verification_result.get('customer_name')}")
+    print("[Agent 3] Starting risk scoring for an authorized KYC subject")
     print(f"{'='*60}")
 
     # --- Step 1: Score each component ---
@@ -382,11 +386,14 @@ def run_agent3(verification_result: dict) -> dict:
 
     # --- Step 3: Decision ---
     decision = decide(final_score)
+    screening_status = str(verification_result.get("screening_status", "completed")).lower()
+    if screening_status != "completed" and decision == "PASS":
+        decision = "REVIEW"
     print(f"[Agent 3] Decision: {decision}")
 
     # --- Step 4: Audit report ---
     report = generate_report(verification_result, components, final_score, decision)
-    print(f"\n{report}")
+    print("[Agent 3] Audit report generated without writing customer PII to logs.")
 
     # --- Step 5: Bundle output ---
     risk_result = {

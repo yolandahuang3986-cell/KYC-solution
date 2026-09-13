@@ -54,8 +54,7 @@ def run_pipeline(image_path: str, csv_path: str) -> dict:
 
     print(f"\n{'#'*62}")
     print(f"# KYC PIPELINE STARTED")
-    print(f"# Image : {image_path}")
-    print(f"# CSV   : {csv_path}")
+    print("# Inputs : authorized local references")
     print(f"# Time  : {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
     print(f"{'#'*62}")
 
@@ -96,7 +95,6 @@ def run_pipeline(image_path: str, csv_path: str) -> dict:
 
     print(f"\n{'#'*62}")
     print(f"# PIPELINE COMPLETE")
-    print(f"# Customer : {risk_result.get('customer_name')}")
     print(f"# Score    : {risk_result.get('final_score')}/100")
     print(f"# Decision : {risk_result.get('decision')}")
     print(f"{'#'*62}\n")
@@ -145,12 +143,12 @@ def run_batch(image_folder: str, csv_path: str, output_dir: str = "kyc_results")
     reject_count= 0
 
     for i, image_path in enumerate(image_files, 1):
-        print(f"\n[Pipeline] Processing {i}/{len(image_files)}: {os.path.basename(image_path)}")
+        print(f"\n[Pipeline] Processing authorized document {i}/{len(image_files)}")
 
         try:
             result = run_pipeline(image_path, csv_path)
         except Exception as e:
-            print(f"[Pipeline] ERROR processing {image_path}: {e}")
+            print(f"[Pipeline] ERROR processing document: {type(e).__name__}")
             result = {
                 "image_path": image_path,
                 "decision":   "REVIEW",    # flag for analyst when pipeline errors

@@ -197,7 +197,10 @@ FIELD_WEIGHTS = {
 
 def verify_identity(extracted_data: dict) -> dict:
     """
-    Compare each OCR-extracted field against the CSV ground truth record.
+    Compare each OCR-extracted field against the authorized customer reference record.
+
+    This comparison measures consistency with the customer's own record; it is
+    not treated as independent ground truth about the person's real identity.
 
     Returns:
         identity_result (dict) containing:
@@ -294,17 +297,17 @@ def screen_adverse_media(extracted_data: dict) -> dict:
     id_num  = extracted_data.get("id_number")
 
     if not ADVERSEMEDIA_AVAILABLE:
-        # Return a safe default so the pipeline keeps running during development
-        print("[Agent 2] AdverseMedia.py not available — returning empty screening result.")
+        print("[Agent 2] Screening provider unavailable — routing to manual review.")
         return {
             "hits":      [],
             "hit_count": 0,
-            "severity":  "none",
+            "severity":  "unknown",
             "sources":   [],
-            "note":      "Screening skipped — AdverseMedia.py not found"
+            "status":    "error",
+            "error_code":"SCREENING_MODULE_UNAVAILABLE",
         }
 
-    print(f"[Agent 2] Screening: {name} | DOB: {dob} | ID: {id_num}")
+    print("[Agent 2] Running customer-authorized screening provider.")
 
     try:
         # ---------------------------------------------------------------
@@ -318,6 +321,18 @@ def screen_adverse_media(extracted_data: dict) -> dict:
             dob=dob,
             id_number=id_num
         )
+        provider_status = str(raw_result.get("status", "completed")).lower()
+        if provider_status != "completed":
+            return {
+                "hits": [],
+                "hit_count": 0,
+                "severity": "unknown",
+                "sources": raw_result.get("sources", []),
+                "status": "error",
+                "error_code": raw_result.get(
+                    "error_code", "SCREENING_PROVIDER_INCOMPLETE"
+                ),
+            }
 
         # Normalise the result into a consistent structure
         hits      = raw_result.get("hits", [])
@@ -336,19 +351,24 @@ def screen_adverse_media(extracted_data: dict) -> dict:
             "hit_count": hit_count,
             "severity":  severity,
             "sources":   raw_result.get("sources", []),
+            "status":    "completed",
         }
 
     except Exception as e:
-        print(f"[Agent 2] ERROR during adverse media screening: {e}")
+        print(f"[Agent 2] Screening failed: {type(e).__name__}")
         news_result = {
             "hits":      [],
             "hit_count": 0,
-            "severity":  "none",
+            "severity":  "unknown",
             "sources":   [],
-            "note":      f"Screening error: {str(e)}"
+            "status":    "error",
+            "error_code":"SCREENING_EXECUTION_ERROR",
         }
 
-    print(f"[Agent 2] News hits: {news_result['hit_count']} | Severity: {news_result['severity']}")
+    print(
+        f"[Agent 2] Screening status: {news_result['status']} | "
+        f"hits: {news_result['hit_count']} | severity: {news_result['severity']}"
+    )
     return news_result
 
 
@@ -370,7 +390,7 @@ def run_agent2(extracted_data: dict) -> dict:
     """
 
     print(f"\n{'='*60}")
-    print(f"[Agent 2] Starting verification for: {extracted_data.get('full_name')}")
+    print("[Agent 2] Starting verification for an authorized KYC subject")
     print(f"{'='*60}")
 
     # --- Step 1: Identity verification ---
@@ -395,6 +415,8 @@ def run_agent2(extracted_data: dict) -> dict:
         "news_hit_count":  news_result.get("hit_count"),
         "news_severity":   news_result.get("severity"),   # "none" | "low" | "high"
         "news_sources":    news_result.get("sources"),
+        "screening_status":news_result.get("status", "error"),
+        "screening_error": news_result.get("error_code"),
 
         # Pass-through metadata for Agent 3
         "missing_fields":  extracted_data.get("missing_fields", []),

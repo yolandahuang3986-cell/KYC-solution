@@ -19,11 +19,11 @@ Then open: http://localhost:5000
 """
 
 import os
-import json
-import traceback
-from datetime import datetime
+import secrets
+import uuid
 from flask import Flask, request, jsonify, send_from_directory
 from flask_cors import CORS
+from werkzeug.utils import secure_filename
 
 # Import the three agents and pipeline runner
 from agent1_extraction   import run_agent1
@@ -31,12 +31,35 @@ from agent2_verification import run_agent2, verify_identity
 from agent3_risk_scoring import run_agent3
 
 app = Flask(__name__, static_url_path='', static_folder='.')
-CORS(app)   # Allow requests from the frontend during development
+app.config["MAX_CONTENT_LENGTH"] = int(os.getenv("KYC_MAX_UPLOAD_BYTES", "10485760"))
+
+allowed_origins = [
+    value.strip()
+    for value in os.getenv("KYC_ALLOWED_ORIGINS", "").split(",")
+    if value.strip()
+]
+if allowed_origins:
+    CORS(app, resources={r"/api/*": {"origins": allowed_origins}})
 
 UPLOAD_FOLDER = "uploads"
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 
 CSV_PATH = "customers.csv"   # Update this to your actual CSV path
+ALLOWED_IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".bmp", ".tiff"}
+
+
+def _authorized_for_real_data() -> bool:
+    expected = os.getenv("KYC_API_TOKEN")
+    supplied = request.headers.get("Authorization", "")
+    if not expected or not supplied.startswith("Bearer "):
+        return False
+    return secrets.compare_digest(supplied.removeprefix("Bearer "), expected)
+
+
+def _temporary_path(filename: str, *, fallback_suffix: str) -> str:
+    safe_name = secure_filename(filename)
+    suffix = os.path.splitext(safe_name)[1].lower() or fallback_suffix
+    return os.path.join(UPLOAD_FOLDER, f"{uuid.uuid4().hex}{suffix}")
 
 
 # =============================================================================
@@ -62,6 +85,9 @@ def run_real():
         image  (file)   — the ID card image
         csv    (file)   — optional daily CSV (uses default if not provided)
     """
+    if not _authorized_for_real_data():
+        return jsonify({"error": "Authorized real-data session required"}), 401
+
     if "image" not in request.files:
         return jsonify({"error": "No image file uploaded"}), 400
 
@@ -69,17 +95,22 @@ def run_real():
     if image_file.filename == "":
         return jsonify({"error": "Empty filename"}), 400
 
-    # Save uploaded image temporarily
-    timestamp  = datetime.now().strftime("%Y%m%d_%H%M%S")
-    image_path = os.path.join(UPLOAD_FOLDER, f"{timestamp}_{image_file.filename}")
+    image_suffix = os.path.splitext(secure_filename(image_file.filename))[1].lower()
+    if image_suffix not in ALLOWED_IMAGE_EXTENSIONS:
+        return jsonify({"error": "Unsupported image type"}), 400
+
+    temporary_paths = []
+    image_path = _temporary_path(image_file.filename, fallback_suffix=".img")
     image_file.save(image_path)
+    temporary_paths.append(image_path)
 
     # Use uploaded CSV if provided, otherwise fall back to default
     csv_path = CSV_PATH
     if "csv" in request.files and request.files["csv"].filename:
         csv_file = request.files["csv"]
-        csv_path = os.path.join(UPLOAD_FOLDER, f"{timestamp}_customers.csv")
+        csv_path = _temporary_path(csv_file.filename, fallback_suffix=".csv")
         csv_file.save(csv_path)
+        temporary_paths.append(csv_path)
 
     try:
         # --- Run the pipeline ---
@@ -92,13 +123,14 @@ def run_real():
         return jsonify(response)
 
     except Exception as e:
-        traceback.print_exc()
-        return jsonify({"error": str(e)}), 500
+        incident_id = uuid.uuid4().hex
+        print(f"[KYC API] Run {incident_id} failed with {type(e).__name__}")
+        return jsonify({"error": "KYC execution failed", "incident_id": incident_id}), 500
 
     finally:
-        # Clean up uploaded file
-        if os.path.exists(image_path):
-            os.remove(image_path)
+        for temporary_path in temporary_paths:
+            if os.path.exists(temporary_path):
+                os.remove(temporary_path)
 
 
 # =============================================================================
@@ -183,6 +215,7 @@ def run_demo():
         verification_result = {
             **identity_result,
             **news,
+            "screening_status": news.get("screening_status", "completed"),
             "missing_fields": extracted_data.get("missing_fields", []),
             "customer_name":  extracted_data.get("full_name"),
             "customer_id":    extracted_data.get("id_number"),
@@ -192,8 +225,9 @@ def run_demo():
         return jsonify(response)
 
     except Exception as e:
-        traceback.print_exc()
-        return jsonify({"error": str(e)}), 500
+        incident_id = uuid.uuid4().hex
+        print(f"[KYC API] Synthetic run {incident_id} failed with {type(e).__name__}")
+        return jsonify({"error": "Synthetic KYC execution failed", "incident_id": incident_id}), 500
 
 
 # =============================================================================
@@ -244,4 +278,8 @@ if __name__ == "__main__":
     print("  KYC Demo Server starting...")
     print("  Open: http://localhost:5000")
     print("="*50 + "\n")
-    app.run(debug=True, port=5000)
+    app.run(
+        debug=os.getenv("KYC_DEBUG", "false").lower() == "true",
+        host=os.getenv("KYC_HOST", "127.0.0.1"),
+        port=int(os.getenv("KYC_PORT", "5000")),
+    )

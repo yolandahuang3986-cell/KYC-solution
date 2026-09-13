@@ -176,43 +176,72 @@ def parse_mrz(raw_text: str) -> dict:
     if len(mrz_lines) < 2:
         return mrz_data   # Could not find MRZ lines
 
-    line1, line2 = mrz_lines[0], mrz_lines[1]
+    # ICAO 9303 TD1 identity cards are 3 x 30 characters; TD3 passports are
+    # 2 x 44 characters. Never pad a two-line passport into a TD1 checker.
+    is_td1 = len(mrz_lines) >= 3 and all(len(line) >= 30 for line in mrz_lines[:3])
+    is_td3 = len(mrz_lines) >= 2 and all(len(line) >= 44 for line in mrz_lines[:2])
+    if not (is_td1 or is_td3):
+        return mrz_data
+
+    selected_lines = mrz_lines[:3] if is_td1 else mrz_lines[:2]
+
+    def mrz_date(value: str, *, expiry: bool = False) -> str | None:
+        if not re.fullmatch(r"\d{6}", value):
+            return None
+        year = int(value[:2])
+        current_two_digit_year = datetime.utcnow().year % 100
+        century = 2000 if expiry or year <= current_two_digit_year else 1900
+        try:
+            return datetime.strptime(
+                f"{century + year:04d}{value[2:]}", "%Y%m%d"
+            ).strftime("%Y-%m-%d")
+        except ValueError:
+            return None
 
     if MRZ_AVAILABLE:
         # --- Use mrz library for validated parsing ---
         try:
-            checker = TD1CodeChecker(line1 + "\n" + line2 + "\n")
+            checker_class = TD1CodeChecker if is_td1 else TD3CodeChecker
+            checker = checker_class("\n".join(selected_lines))
             fields = checker.fields()
             mrz_data.update({
                 "mrz_surname":      fields.surname,
                 "mrz_given_names":  fields.name,
                 "mrz_id_number":    fields.document_number,
-                "mrz_dob":          fields.birth_date,
+                "mrz_dob":          mrz_date(fields.birth_date),
                 "mrz_sex":          fields.sex,
                 "mrz_nationality":  fields.nationality,
-                "mrz_expiry":       fields.expiry_date,
+                "mrz_expiry":       mrz_date(fields.expiry_date, expiry=True),
                 "mrz_valid":        checker.valid(),
             })
         except Exception:
-            pass   # Fall through to regex fallback
+            pass   # Fall through to the conservative positional parser below.
 
-    else:
-        # --- Regex fallback (no library) ---
-        # Line 1: "IDUSA<JOHNSON<SARAH<L<<<<<<"
-        #          ^^  ^ ← country + name
-        name_part = line1[5:].replace("<", " ").strip()
-        name_parts = name_part.split("  ")   # Double space separates surname from given
-        mrz_data["mrz_surname"]     = name_parts[0].strip() if len(name_parts) > 0 else None
-        mrz_data["mrz_given_names"] = name_parts[1].strip() if len(name_parts) > 1 else None
-        mrz_data["mrz_nationality"] = line1[2:5]
-
-        # Line 2: first 9 chars = document number
-        mrz_data["mrz_id_number"] = line2[:9].replace("<", "")
-        # Chars 13-18 = date of birth YYMMDD
-        dob_raw = line2[13:19]
-        mrz_data["mrz_dob"] = f"19{dob_raw[:2]}-{dob_raw[2:4]}-{dob_raw[4:6]}"
-        # Char 20 = sex
-        mrz_data["mrz_sex"] = line2[20] if len(line2) > 20 else None
+    if mrz_data["mrz_id_number"] is None:
+        if is_td1:
+            line1, line2, line3 = selected_lines
+            name_parts = line3.replace("<", " ").split("  ", 1)
+            mrz_data.update({
+                "mrz_surname": name_parts[0].strip() or None,
+                "mrz_given_names": name_parts[1].strip() if len(name_parts) > 1 else None,
+                "mrz_id_number": line1[5:14].replace("<", "") or None,
+                "mrz_dob": mrz_date(line2[0:6]),
+                "mrz_sex": line2[7] if len(line2) > 7 else None,
+                "mrz_expiry": mrz_date(line2[8:14], expiry=True),
+                "mrz_nationality": line2[15:18].replace("<", "") or None,
+            })
+        else:
+            line1, line2 = selected_lines
+            name_parts = line1[5:].replace("<", " ").split("  ", 1)
+            mrz_data.update({
+                "mrz_surname": name_parts[0].strip() or None,
+                "mrz_given_names": name_parts[1].strip() if len(name_parts) > 1 else None,
+                "mrz_id_number": line2[0:9].replace("<", "") or None,
+                "mrz_nationality": line2[10:13].replace("<", "") or None,
+                "mrz_dob": mrz_date(line2[13:19]),
+                "mrz_sex": line2[20] if len(line2) > 20 else None,
+                "mrz_expiry": mrz_date(line2[21:27], expiry=True),
+            })
 
     return mrz_data
 
@@ -232,7 +261,7 @@ def lookup_csv_record(csv_path: str, id_number: str) -> dict | None:
     try:
         df = pd.read_csv(csv_path, dtype=str)
     except FileNotFoundError:
-        print(f"[Agent 1] ERROR: CSV file not found at {csv_path}")
+        print("[Agent 1] ERROR: Authorized customer record source was not found.")
         return None
 
     # Normalise CSV id_number column: strip spaces for matching
@@ -241,7 +270,7 @@ def lookup_csv_record(csv_path: str, id_number: str) -> dict | None:
     match = df[df["id_number_clean"] == id_number]
 
     if match.empty:
-        print(f"[Agent 1] WARNING: No CSV record found for ID {id_number}")
+        print("[Agent 1] WARNING: No authorized customer record matched the submitted identifier.")
         return None
 
     row = match.iloc[0].to_dict()
@@ -287,29 +316,29 @@ def run_agent1(image_path: str, csv_path: str) -> dict:
     """
 
     print(f"\n{'='*60}")
-    print(f"[Agent 1] Starting extraction for: {image_path}")
+    print("[Agent 1] Starting extraction for an authorized temporary document")
     print(f"{'='*60}")
 
     # --- Step 1: OCR ---
     print("[Agent 1] Running OCR...")
     raw_text = run_ocr(image_path)
-    print(f"[Agent 1] Raw OCR output:\n{raw_text}\n")
+    print(f"[Agent 1] OCR completed ({len(raw_text)} characters extracted).")
 
     # --- Step 2: Parse fields from OCR ---
     print("[Agent 1] Parsing identity fields...")
     ocr_fields = parse_ocr_fields(raw_text)
-    print(f"[Agent 1] OCR fields: {ocr_fields}")
+    print(f"[Agent 1] Parsed {sum(value is not None for value in ocr_fields.values())} identity fields.")
 
     # --- Step 3: Decode MRZ ---
     print("[Agent 1] Decoding MRZ...")
     mrz_fields = parse_mrz(raw_text)
-    print(f"[Agent 1] MRZ fields: {mrz_fields}")
+    print(f"[Agent 1] MRZ validation status: {mrz_fields.get('mrz_valid')}")
 
     # --- Step 4: CSV lookup ---
     id_number = ocr_fields.get("id_number")
     csv_record = None
     if id_number:
-        print(f"[Agent 1] Looking up CSV for ID: {id_number}...")
+        print("[Agent 1] Looking up the subject in the authorized customer record.")
         csv_record = lookup_csv_record(csv_path, id_number)
     else:
         print("[Agent 1] WARNING: Could not extract ID number — skipping CSV lookup.")
@@ -335,7 +364,7 @@ def run_agent1(image_path: str, csv_path: str) -> dict:
         "mrz_nationality":  mrz_fields.get("mrz_nationality"),
         "mrz_expiry":       mrz_fields.get("mrz_expiry"),
 
-        # CSV ground truth record (full row, unmodified)
+        # Authorized customer reference record (not independent ground truth)
         "csv_record":       csv_record,
 
         # Quality metadata for Agent 3
